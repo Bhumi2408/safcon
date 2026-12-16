@@ -331,3 +331,244 @@ export function blogSchema(posts) {
     blogPost: posts.map((p) => ({ "@type": "BlogPosting", headline: p.title, url: abs(`/blog/${p.slug}`) })),
   };
 }
+
+// Full connected @graph for a root-level landing page built from structured data
+// (src/data/macaroniMachineNoida.js). Every section of the page is represented, and every
+// entity links back to the WebPage, so Google reads it as one page about one business.
+export function landingPageGraph(page, products) {
+  const pageUrl = abs(page.path);
+  const id = (frag) => `${pageUrl}#${frag}`;
+  const imageUrl = abs(page.image.src);
+  const productBySlug = (slug) => products.find((p) => p.slug === slug);
+  const featured = page.products.map(productBySlug).filter(Boolean);
+  const specProduct = productBySlug(page.specProduct);
+  const specs = specProduct ? extractSpecs(specProduct.short) : [];
+  const text = (parts) => stripHtml([parts].flat().filter(Boolean).join(" "));
+  const brand = { "@type": "Brand", name: "Safcon" };
+  const areaServed = [
+    { "@type": "City", name: "Noida" },
+    { "@type": "City", name: "Greater Noida" },
+    { "@type": "City", name: "Ghaziabad" },
+    { "@type": "City", name: "Delhi" },
+    { "@type": "AdministrativeArea", name: "Delhi NCR" },
+    { "@type": "State", name: "Uttar Pradesh" },
+    { "@type": "Country", name: "India" },
+  ];
+  // a titled list of points (applications, buying factors, …) as an ItemList
+  const itemList = (frag, name, description, items) => ({
+    "@type": "ItemList",
+    "@id": id(frag),
+    name: stripHtml(name),
+    ...(description && { description: text(description) }),
+    numberOfItems: items.length,
+    itemListElement: items.map((it, i) => ({
+      "@type": "ListItem",
+      position: i + 1,
+      name: stripHtml(typeof it === "string" ? it : it.title),
+      ...(typeof it !== "string" && { description: text(it.paragraphs || it.text) }),
+    })),
+  });
+
+  const sections = [
+    ["about", page.about.title],
+    ["machinery", page.machinery.title],
+    ["why-choose", page.whyChoose.title],
+    ["process", page.process.title],
+    ["buying-guide", page.selection.title],
+    ["applications", page.applications.title],
+    ["price", page.price.title],
+    ["business-planning", page.business.title],
+    ["why-noida", page.noida.title],
+    ["product-range", page.range.title],
+    ["faq", "Frequently Asked Questions"],
+    ["contact", page.contact.title],
+  ];
+
+  const graph = [
+    withoutContext(organizationSchema()),
+    {
+      ...withoutContext(localBusinessSchema()),
+      image: [imageUrl, abs("/images/logo.png")],
+      description: text(page.intro.slice(0, 2)),
+      areaServed,
+      knowsAbout: ["Macaroni making machines", "Pasta making machines", "Pasta extruders", "Pasta dryers", "Food processing machinery"],
+      contactPoint: {
+        "@type": "ContactPoint",
+        telephone: page.contact.phone,
+        email: page.contact.email,
+        contactType: "sales",
+        areaServed: "IN",
+        availableLanguage: ["en", "hi"],
+      },
+      hasOfferCatalog: { "@id": id("product-range") },
+    },
+    withoutContext(websiteSchema()),
+    {
+      "@type": "ImageObject",
+      "@id": id("primaryimage"),
+      url: imageUrl,
+      contentUrl: imageUrl,
+      width: page.image.width,
+      height: page.image.height,
+      caption: page.image.alt,
+      name: page.image.alt,
+      inLanguage: "en-IN",
+      creditText: "Safcon Food Machines Pvt. Ltd.",
+      copyrightHolder: { "@id": ORG_ID },
+      contentLocation: { "@id": BUSINESS_ID },
+    },
+    { ...withoutContext(breadcrumbSchema([{ name: page.name, path: page.path }])), "@id": id("breadcrumb") },
+    {
+      "@type": "CollectionPage",
+      "@id": id("webpage"),
+      url: pageUrl,
+      name: page.seo.title,
+      headline: page.name,
+      description: page.seo.description,
+      keywords: page.seo.keywords.join(", "),
+      inLanguage: "en-IN",
+      isPartOf: { "@id": `${siteUrl}/#website` },
+      about: [{ "@id": BUSINESS_ID }, { "@id": id("service") }],
+      publisher: { "@id": ORG_ID },
+      primaryImageOfPage: { "@id": id("primaryimage") },
+      image: { "@id": id("primaryimage") },
+      thumbnailUrl: imageUrl,
+      breadcrumb: { "@id": id("breadcrumb") },
+      mainEntity: { "@id": id("featured-products") },
+      mentions: [{ "@id": id("product") }, { "@id": id("howto") }, { "@id": id("faq") }],
+      significantLink: [...new Set([...featured.map((p) => abs(`/product/${p.slug}`)), ...page.range.items.map(([, href]) => abs(href)), abs("/contact-us")])],
+      hasPart: sections.map(([frag, name]) => ({ "@type": "WebPageElement", "@id": id(`section-${frag}`), name: stripHtml(name) })),
+      potentialAction: [
+        { "@type": "ReadAction", target: [pageUrl] },
+        { "@type": "CommunicateAction", name: page.contact.cta, target: abs("/contact-us"), recipient: { "@id": BUSINESS_ID } },
+      ],
+    },
+    // the machine in the hero image + its technical specification table
+    ...(specProduct
+      ? [
+          {
+            "@type": "Product",
+            "@id": id("product"),
+            name: specProduct.title,
+            description: specProduct.seo?.description || text(specProduct.description).slice(0, 300),
+            url: abs(`/product/${specProduct.slug}`),
+            image: [imageUrl, abs(specProduct.image)],
+            category: "Food Processing Machinery > Pasta & Macaroni Machines",
+            brand,
+            manufacturer: { "@id": ORG_ID },
+            countryOfOrigin: { "@type": "Country", name: "India" },
+            material: specs.find(([l]) => /material/i.test(l))?.[1],
+            subjectOf: { "@id": id("webpage") },
+            additionalProperty: specs.map(([name, value]) => ({ "@type": "PropertyValue", name, value })),
+          },
+        ]
+      : []),
+    // featured product cards
+    {
+      "@type": "ItemList",
+      "@id": id("featured-products"),
+      name: "Featured Macaroni and Pasta Machines",
+      numberOfItems: featured.length,
+      itemListElement: featured.map((p, i) => ({
+        "@type": "ListItem",
+        position: i + 1,
+        url: abs(`/product/${p.slug}`),
+        item: {
+          "@type": "Product",
+          name: p.title,
+          url: abs(`/product/${p.slug}`),
+          image: abs(p.image),
+          description: p.seo?.description || text(p.description).slice(0, 300) || p.title,
+          brand,
+          manufacturer: { "@id": ORG_ID },
+        },
+      })),
+    },
+    // what the business offers, with the machinery section as its catalogue
+    {
+      "@type": "Service",
+      "@id": id("service"),
+      name: page.name,
+      serviceType: "Macaroni and pasta making machine manufacturing and supply",
+      description: text(page.about.paragraphs),
+      provider: { "@id": BUSINESS_ID },
+      brand,
+      areaServed,
+      audience: page.applications.items.map((a) => ({ "@type": "BusinessAudience", audienceType: a.title, description: a.text })),
+      hasOfferCatalog: {
+        "@type": "OfferCatalog",
+        "@id": id("machinery"),
+        name: page.machinery.title,
+        description: text(page.machinery.paragraphs),
+        itemListElement: page.machinery.items.map((m, i) => ({
+          "@type": "Offer",
+          position: i + 1,
+          url: abs(m.href),
+          seller: { "@id": BUSINESS_ID },
+          itemOffered: {
+            "@type": "Product",
+            name: m.title,
+            url: abs(m.href),
+            description: text(m.paragraphs),
+            brand,
+            manufacturer: { "@id": ORG_ID },
+            ...(m.list && {
+              additionalProperty: m.list.map((value) => ({ "@type": "PropertyValue", name: m.listTitle.replace(/:$/, ""), value: stripHtml(value) })),
+            }),
+          },
+        })),
+      },
+      termsOfService: text(page.price.closing),
+    },
+    // "Our Product Range"
+    {
+      "@type": "OfferCatalog",
+      "@id": id("product-range"),
+      name: page.range.title,
+      description: text([page.range.text, page.range.note]),
+      numberOfItems: page.range.items.length,
+      itemListElement: page.range.items.map(([name, href], i) => ({
+        "@type": "Offer",
+        position: i + 1,
+        url: abs(href),
+        seller: { "@id": BUSINESS_ID },
+        itemOffered: { "@type": "Product", name, url: abs(href), brand, manufacturer: { "@id": ORG_ID } },
+      })),
+    },
+    // "How Does a Commercial Macaroni Making Machine Work?"
+    {
+      "@type": "HowTo",
+      "@id": id("howto"),
+      name: page.process.title,
+      description: text(page.process.paragraphs),
+      image: { "@id": id("primaryimage") },
+      supply: [{ "@type": "HowToSupply", name: "Semolina or suitable wheat flour" }, { "@type": "HowToSupply", name: "Water" }],
+      tool: page.machinery.items.map((m) => ({ "@type": "HowToTool", name: m.title })),
+      step: page.process.items.map((s, i) => ({
+        "@type": "HowToStep",
+        position: i + 1,
+        name: s.title.replace(/^Step \d+:\s*/, ""),
+        text: text(s.paragraphs),
+        url: `${id("section-process")}-step-${i + 1}`,
+      })),
+    },
+    itemList("why-choose", page.whyChoose.title, page.whyChoose.paragraphs, page.whyChoose.items),
+    itemList("buying-guide", page.selection.title, page.selection.paragraphs, page.selection.items),
+    itemList("applications", page.applications.title, [...page.applications.paragraphs, page.applications.closing], page.applications.items),
+    itemList("price-factors", page.price.title, [...page.price.paragraphs, ...page.price.closing], page.price.list),
+    itemList("business-planning", page.business.title, page.business.paragraphs, page.business.items),
+    itemList("why-noida", page.noida.title, [...page.noida.paragraphs, page.noida.closing], page.noida.list),
+    {
+      ...withoutContext(faqSchema(page.faqs)),
+      "@id": id("faq"),
+      name: "Frequently Asked Questions",
+      isPartOf: { "@id": id("webpage") },
+      inLanguage: "en-IN",
+    },
+  ];
+
+  // every entity in the graph belongs to this page
+  for (const node of graph.slice(3)) if (node["@id"] !== id("webpage") && !node.isPartOf) node.isPartOf = { "@id": id("webpage") };
+
+  return { "@context": "https://schema.org", "@graph": graph };
+}

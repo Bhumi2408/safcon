@@ -9,19 +9,22 @@ import landingPages from "@/data/landingPages";
 import { breadcrumbSchema, extractFaqs, faqSchema, productSchema } from "@/lib/schema";
 
 // /product/<slug> serves both single products and product landing pages
+// (landing pages with their own `path` are served at that path instead)
+const productLandingPages = landingPages.filter((p) => !p.path);
+
 export function generateStaticParams() {
-  return [...products, ...landingPages].map((p) => ({ slug: p.slug }));
+  return [...products, ...productLandingPages].map((p) => ({ slug: p.slug }));
 }
 
 export async function generateMetadata({ params }) {
   const { slug } = await params;
-  const page = products.find((p) => p.slug === slug) || landingPages.find((p) => p.slug === slug);
+  const page = products.find((p) => p.slug === slug) || productLandingPages.find((p) => p.slug === slug);
   return page ? { ...page.seo, alternates: { canonical: `/product/${slug}` } } : {};
 }
 
 export default async function ProductPage({ params }) {
   const { slug } = await params;
-  const landing = landingPages.find((p) => p.slug === slug);
+  const landing = productLandingPages.find((p) => p.slug === slug);
   if (landing) return <LandingPage page={landing} />;
   const product = products.find((p) => p.slug === slug);
   if (!product) notFound();

@@ -1,5 +1,8 @@
 // Product landing pages: reachable by URL (and listed in the sitemap) but not linked from the site menu.
 // Each page shows the listed products as cards, followed by its SEO content.
+// A page with its own `path` is served at that path instead of /product/<slug>.
+
+import macaroniMachineNoida from "@/data/macaroniMachineNoida";
 
 const pastaMakingMachines = {
   slug: "pasta-making-machine-manufacturer",
@@ -81,6 +84,6 @@ const pastaMakingMachines = {
   ].join("\n"),
 };
 
-const landingPages = [pastaMakingMachines];
+const landingPages = [pastaMakingMachines, macaroniMachineNoida];
 
 export default landingPages;

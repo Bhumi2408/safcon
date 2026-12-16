@@ -16,7 +16,7 @@ export async function getSiteRoutes() {
     { path: "/products", title: "Products", priority: 0.9, lastModified },
     { path: "/blog", title: "Blog", priority: 0.7, lastModified },
     { path: "/contact-us", title: "Contact Us", priority: 0.8, lastModified },
-    ...landingPages.map((p) => ({ path: `/product/${p.slug}`, title: p.name, priority: 0.9, lastModified })),
+    ...landingPages.map((p) => ({ path: p.path ?? `/product/${p.slug}`, title: p.name, priority: 0.9, lastModified })),
     ...products.map((p) => ({ path: `/product/${p.slug}`, title: p.title, priority: 0.8, lastModified })),
     ...posts.map((p) => ({ path: `/blog/${p.slug}`, title: p.title, priority: 0.6, lastModified })),
   ];
