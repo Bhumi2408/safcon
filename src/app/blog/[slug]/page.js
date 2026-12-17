@@ -1,3 +1,4 @@
+import Image from "next/image";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import Icon from "@/components/Icon";
@@ -42,7 +43,20 @@ export default async function BlogPostPage({ params }) {
         </ul>
       </header>
 
-      <div className={`mx-auto mt-[60px] w-[90vw] max-w-[750px] ${prose}`} dangerouslySetInnerHTML={{ __html: post.content }} />
+      {/* featured image; width/height only set the aspect ratio, the image scales with h-auto */}
+      <div className="mx-auto mt-[40px] w-[90vw] max-w-[750px]">
+        <Image
+          src={post.image}
+          alt={post.imageCaption || post.title}
+          width={post.imageWidth || 1200}
+          height={post.imageHeight || 675}
+          priority
+          sizes="(max-width: 834px) 90vw, 750px"
+          className="h-auto w-full rounded-[10px]"
+        />
+      </div>
+
+      <div className={`mx-auto mt-[40px] w-[90vw] max-w-[750px] ${prose}`} dangerouslySetInnerHTML={{ __html: post.content }} />
     </article>
   );
 }

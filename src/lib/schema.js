@@ -143,14 +143,19 @@ export function extractFaqs(html = "") {
   const start = html.search(/<(h[1-6]|p)>\s*(<(strong|b)>)?\s*([^<]{0,20}\s)?(FAQs?|Frequently Asked Questions)\b/i);
   if (start < 0) return [];
   let section = html.slice(start);
-  // the FAQ block ends at the next heading — a real <h*> or a paragraph that is entirely bold
-  // and not a question (e.g. "<p><b>Conclusion</b></p>")
+  // the FAQ block ends at the next heading of the same or a higher level than the FAQ heading
+  // (any heading when FAQs is a bold paragraph), or at a paragraph that is entirely bold and not a
+  // question (e.g. "<p><b>Conclusion</b></p>"). Question headings ending in "?" never end it.
+  const level = Number(section.match(/^<h([1-6])/)?.[1] || 6);
   const firstTagEnd = section.indexOf(">") + 1;
-  const end = [...section.slice(firstTagEnd).matchAll(/<h[1-6][\s>]|<p>\s*<(strong|b)>((?:(?!<\/?(?:strong|b)>)[\s\S])*?)<\/\1>\s*<\/p>/g)].find(
-    (m) => m[0].startsWith("<h") || !stripHtml(m[2]).endsWith("?") && !/^(FAQs?|Frequently Asked Questions)$/i.test(stripHtml(m[2]))
+  const end = [...section.slice(firstTagEnd).matchAll(/<h([1-6])[\s>]([\s\S]*?)<\/h\1>|<p>\s*<(strong|b)>((?:(?!<\/?(?:strong|b)>)[\s\S])*?)<\/\3>\s*<\/p>/g)].find((m) =>
+    m[1]
+      ? Number(m[1]) <= level && !stripHtml(m[2]).endsWith("?")
+      : !stripHtml(m[4]).endsWith("?") && !/^(FAQs?|Frequently Asked Questions)$/i.test(stripHtml(m[4]))
   );
   if (end) section = section.slice(0, firstTagEnd + end.index);
-  const questions = [...section.matchAll(/<(strong|b)>([\s\S]*?)<\/\1>/g)].filter((m) => stripHtml(m[2]).endsWith("?"));
+  // a question is bold text or a heading ending in "?"; its answer runs to the next question
+  const questions = [...section.matchAll(/<(strong|b|h[1-6])>([\s\S]*?)<\/\1>/g)].filter((m) => stripHtml(m[2]).endsWith("?"));
   return questions
     .map((m, i) => {
       const from = m.index + m[0].length;
@@ -245,6 +250,7 @@ export function blogPostPageSchema(post) {
   const datePublished = parseIsoDate(post.date);
   const dateModified = parseIsoDate(post.modifiedDate || post.date);
   const faqs = faqSchema(extractFaqs(post.content));
+  const priceList = priceListSchema(post);
 
   const graph = [
     withoutContext(organizationSchema()),
@@ -302,8 +308,10 @@ export function blogPostPageSchema(post) {
       publisher: { "@id": ORG_ID },
       inLanguage: "en-IN",
       wordCount: countWords(post.content),
+      ...(priceList && { mentions: { "@id": priceList["@id"] } }),
       ...post.schema,
     },
+    ...(priceList ? [withoutContext(priceList)] : []),
     ...(faqs
       ? [
           {
@@ -318,6 +326,38 @@ export function blogPostPageSchema(post) {
   return {
     "@context": "https://schema.org",
     "@graph": graph,
+  };
+}
+
+// A post's price list ({ name, offerPath, items: [{ name, description, capacity, price | lowPrice+highPrice }] })
+// -> ItemList of Products with INR offers. Returns null for posts without one.
+export function priceListSchema(post) {
+  const list = post.priceList;
+  if (!list?.items?.length) return null;
+  const offerUrl = abs(list.offerPath || "/products");
+  return {
+    "@context": "https://schema.org",
+    "@type": "ItemList",
+    "@id": `${abs(`/blog/${post.slug}`)}#price-list`,
+    name: list.name,
+    itemListOrder: "https://schema.org/ItemListOrderAscending",
+    numberOfItems: list.items.length,
+    itemListElement: list.items.map((it, i) => ({
+      "@type": "ListItem",
+      position: i + 1,
+      item: {
+        "@type": "Product",
+        name: it.name,
+        description: it.description,
+        brand: { "@type": "Brand", name: "Safcon" },
+        manufacturer: { "@id": ORG_ID },
+        additionalProperty: { "@type": "PropertyValue", name: "Production Capacity", value: it.capacity, unitText: "kg/hr" },
+        offers:
+          it.price != null
+            ? { "@type": "Offer", price: it.price, priceCurrency: "INR", url: offerUrl, seller: { "@id": ORG_ID } }
+            : { "@type": "AggregateOffer", lowPrice: it.lowPrice, highPrice: it.highPrice, priceCurrency: "INR", url: offerUrl, seller: { "@id": ORG_ID } },
+      },
+    })),
   };
 }
 
